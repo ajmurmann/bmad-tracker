@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMAD Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
+<style>
+  :root {
+    --bg: #000000;
+    --surface: #181818;
+    --surface-hover: #303030;
+    --border: #303030;
+    --text: #ffffff;
+    --text-muted: #8f8f8f;
+    --done: #ffffff;
+    --in-progress: #3498db;
+    --todo: #8f8f8f;
+    --accent: #FF0000;
+    --danger: #FF0000;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    letter-spacing: 0.022em;
+  }
+
+  /* --- Header --- */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 24px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+  }
+  header h1 {
+    font-size: 13px; font-weight: 400; text-transform: uppercase;
+    letter-spacing: 0.091em;
+  }
+  .header-controls { display: flex; align-items: center; gap: 10px; }
+  .view-tabs { display: flex; gap: 0; background: var(--bg); padding: 0; }
+  .view-tab {
+    padding: 5px 14px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-muted);
+    cursor: pointer; font-size: 12px; transition: all .15s;
+    letter-spacing: 0.083em; text-transform: uppercase;
+  }
+  .view-tab:first-child { border-right: none; }
+  .view-tab.active { background: var(--surface); color: var(--text); font-weight: 400; border-bottom-color: var(--accent); }
+  #file-status { font-size: 11px; color: var(--text-muted); letter-spacing: 0.028em; }
+  #file-status.conflict { color: var(--danger); font-weight: 400; }
+  #file-status.dirty { color: var(--accent); }
+  button {
+    padding: 5px 14px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); cursor: pointer;
+    font-size: 12px; transition: background .15s; letter-spacing: 0.028em;
+    text-transform: uppercase;
+  }
+  button:hover:not(:disabled) { background: var(--surface-hover); }
+  button:disabled { opacity: .4; cursor: default; }
+  #save-btn { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #save-btn:hover:not(:disabled) { background: #cc0000; }
+
+  /* --- Filter bar --- */
+  .filter-bar {
+    max-width: 900px; margin: 16px auto 0; padding: 0 16px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .filter-bar label {
+    font-size: 11px; color: var(--text-muted); font-weight: 400;
+    text-transform: uppercase; letter-spacing: 0.083em;
+  }
+  .status-toggle-group {
+    display: flex; overflow: hidden;
+    border: 1px solid var(--border); margin-left: auto;
+  }
+  .status-toggle {
+    padding: 5px 12px; border: none; font-size: 11px; font-weight: 400;
+    cursor: pointer; transition: all .15s; font-family: inherit;
+    border-right: 1px solid var(--border); background: transparent; color: var(--text-muted);
+    letter-spacing: 0.028em;
+  }
+  .status-toggle:last-child { border-right: none; }
+  .status-toggle.active { color: var(--text); }
+  .status-toggle.active[data-status="todo"] { background: rgba(143,143,143,.2); }
+  .status-toggle.active[data-status="in_progress"] { background: rgba(52,152,219,.15); }
+  .status-toggle.active[data-status="done"] { background: rgba(255,255,255,.1); }
+  .search-wrap {
+    position: relative; display: flex; align-items: center;
+  }
+  #text-filter {
+    width: 180px; padding: 6px 24px 6px 10px;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border);
+    font-size: 12px; font-family: inherit;
+    letter-spacing: 0.015em;
+  }
+  #text-filter::placeholder { color: var(--text-muted); opacity: .6; }
+  #text-filter:hover { border-color: #505050; }
+  #text-filter:focus { outline: none; border-color: var(--accent); }
+  .search-clear {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--text-muted); cursor: pointer;
+    font-size: 14px; line-height: 1; padding: 0 2px;
+    display: none; text-transform: none; letter-spacing: 0;
+  }
+  .search-clear:hover { color: var(--text); }
+  .search-wrap.has-value .search-clear { display: block; }
+  #epic-filter {
+    flex: 1; max-width: 400px; padding: 6px 10px;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border);
+    font-size: 12px; font-family: inherit; cursor: pointer;
+    appearance: none; -webkit-appearance: none;
+    letter-spacing: 0.015em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238f8f8f' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center;
+    padding-right: 28px;
+  }
+  #epic-filter:hover { border-color: #505050; }
+  #epic-filter:focus { outline: none; border-color: var(--accent); }
+  #epic-filter option { background: var(--surface); color: var(--text); }
+
+  /* --- Main content --- */
+  .board-content { max-width: 900px; margin: 0 auto; padding: 0 16px 40px; }
+
+  /* --- Section headers --- */
+  .section-header {
+    font-size: 11px; font-weight: 400; text-transform: uppercase;
+    letter-spacing: 0.083em; color: var(--text-muted);
+    margin: 20px 0 8px; padding: 0 4px;
+  }
+  .section-header .count { font-weight: 400; opacity: .5; }
+
+  /* --- Story cards --- */
+  .story-list {
+    display: flex; flex-direction: column; gap: 4px;
+    min-height: 48px;
+    transition: background .15s, border-color .15s;
+    border: 1px dashed transparent;
+  }
+  .story-list.drag-over {
+    background: rgba(255, 0, 0, .05);
+    border-color: var(--accent);
+  }
+  .story-list-empty {
+    display: flex; align-items: center; justify-content: center;
+    height: 48px; color: var(--text-muted); font-size: 12px;
+    opacity: .5; pointer-events: none; letter-spacing: 0.028em;
+  }
+  .story-card {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 12px; background: var(--surface);
+    border: 1px solid var(--border);
+    transition: border-color .15s, opacity .15s;
+    -webkit-user-drag: element;
+    user-select: none;
+  }
+  .story-card:hover { border-color: #505050; }
+  .story-card.dragging { opacity: .3; }
+  .drag-handle {
+    cursor: grab; font-size: 16px; color: var(--text-muted);
+    user-select: none; padding: 2px 2px; flex-shrink: 0; line-height: 1;
+  }
+  .drag-handle:active { cursor: grabbing; }
+  .status-badge {
+    width: 22px; height: 22px; border: 1px solid;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; font-size: 11px; transition: transform .15s;
+  }
+  .status-badge:hover { transform: scale(1.15); }
+  .status-badge.done { border-color: var(--text-muted); color: var(--done); }
+  .status-badge.in_progress { border-color: var(--in-progress); color: var(--in-progress); }
+  .status-badge.todo { border-color: var(--border); color: var(--todo); }
+  .epic-label {
+    padding: 2px 8px; font-size: 11px; font-weight: 400;
+    flex-shrink: 0; cursor: pointer; line-height: 1.4;
+    letter-spacing: 0.015em;
+  }
+  .story-content { flex: 1; min-width: 0; }
+  .story-id { font-size: 11px; color: var(--text-muted); margin-right: 6px; letter-spacing: 0.028em; }
+  .story-title { font-size: 13px; font-weight: 400; line-height: 1.78; }
+  .story-title[contenteditable="true"] {
+    outline: none; border-bottom: 1px solid var(--accent); padding-bottom: 1px;
+  }
+  .story-body {
+    font-size: 12px; color: var(--text-muted); line-height: 1.78;
+    margin-top: 6px; display: none;
+    letter-spacing: 0.015em;
+  }
+  .story-body p { margin: 0 0 8px; }
+  .story-body p:last-child { margin-bottom: 0; }
+  .story-body strong { color: var(--text); font-weight: 500; }
+  .story-body ul, .story-body ol { margin: 4px 0 8px 20px; }
+  .story-body li { margin: 2px 0; }
+  .story-body code { background: var(--surface-hover); padding: 1px 4px; font-size: 11px; }
+  .story-body pre { background: var(--surface-hover); padding: 8px; margin: 8px 0; overflow-x: auto; }
+  .story-body pre code { background: none; padding: 0; }
+  .story-card.expanded .story-body { display: block; }
+  .story-body-edit {
+    width: 100%; min-height: 120px; max-height: 80vh; margin-top: 6px;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    font-family: monospace; font-size: 12px; line-height: 1.78;
+    padding: 8px; resize: vertical; display: none;
+    letter-spacing: 0.015em; overflow-y: auto;
+  }
+  .story-card.editing .story-body { display: none; }
+  .story-card.editing .story-body-edit { display: block; }
+  .story-edit-actions {
+    display: none; margin-top: 6px; gap: 6px;
+  }
+  .story-card.editing .story-edit-actions { display: flex; }
+  .story-edit-actions button { font-size: 11px; padding: 3px 10px; }
+  .story-edit-actions .save-edit { border-color: var(--accent); color: var(--accent); }
+  .story-edit-actions .save-edit:hover { background: rgba(255,0,0,.1); }
+  .expand-btn {
+    font-size: 11px; color: var(--text-muted); cursor: pointer;
+    user-select: none; margin-top: 3px; display: inline-block;
+    letter-spacing: 0.028em;
+  }
+  .expand-btn:hover { color: var(--text); }
+  .priority-key {
+    font-size: 10px; color: var(--text-muted); opacity: .5;
+    font-family: monospace; margin-left: 6px;
+  }
+  .story-card { position: relative; }
+  .story-delete {
+    position: absolute; top: 8px; right: 8px;
+    background: none; border: none; color: var(--text-muted);
+    font-size: 14px; cursor: pointer; opacity: 0;
+    transition: opacity .15s, color .15s;
+    padding: 2px 4px; text-transform: none; letter-spacing: 0;
+  }
+  .story-card:hover .story-delete { opacity: 1; }
+  .story-delete:hover { color: var(--accent); }
+
+  /* --- Status picker --- */
+  .status-picker {
+    position: absolute; z-index: 150;
+    background: var(--surface); border: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    min-width: 130px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.5);
+  }
+  .status-picker-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; cursor: pointer;
+    font-size: 12px; color: var(--text-muted);
+    border: none; background: none; font-family: inherit;
+    letter-spacing: 0.028em; text-transform: none; text-align: left;
+  }
+  .status-picker-item:hover { background: var(--surface-hover); color: var(--text); }
+  .status-picker-item .sp-icon { width: 16px; text-align: center; flex-shrink: 0; }
+  .status-picker-item.sp-todo .sp-icon { color: var(--todo); }
+  .status-picker-item.sp-in_progress .sp-icon { color: var(--in-progress); }
+  .status-picker-item.sp-done .sp-icon { color: var(--done); }
+
+  /* --- Drop indicator --- */
+  .drop-indicator {
+    height: 2px; background: var(--accent);
+    margin: -1px 0; display: none;
+  }
+  .drop-indicator.visible { display: block; }
+
+  /* --- Epic cards (Epics view) --- */
+  .epic-list {
+    max-width: 900px; margin: 24px auto; padding: 0 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .epic-card {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 14px 16px; background: var(--surface);
+    border: 1px solid var(--border);
+    transition: border-color .15s;
+  }
+  .epic-card:hover { border-color: #505050; }
+  .epic-content { flex: 1; min-width: 0; }
+  .epic-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+  .epic-number {
+    font-size: 11px; color: var(--text-muted); font-weight: 400; flex-shrink: 0;
+    letter-spacing: 0.028em;
+  }
+  .epic-title { font-size: 13px; font-weight: 400; line-height: 1.78; }
+  .epic-title[contenteditable="true"] {
+    outline: none; border-bottom: 1px solid var(--accent); padding-bottom: 1px;
+  }
+  .epic-body {
+    font-size: 12px; color: var(--text-muted); line-height: 1.78;
+    margin-top: 6px; display: none;
+    letter-spacing: 0.015em;
+  }
+  .epic-body p { margin: 0 0 8px; }
+  .epic-body p:last-child { margin-bottom: 0; }
+  .epic-body strong { color: var(--text); font-weight: 500; }
+  .epic-body ul, .epic-body ol { margin: 4px 0 8px 20px; }
+  .epic-body li { margin: 2px 0; }
+  .epic-body code { background: var(--surface-hover); padding: 1px 4px; font-size: 11px; }
+  .epic-body pre { background: var(--surface-hover); padding: 8px; margin: 8px 0; overflow-x: auto; }
+  .epic-body pre code { background: none; padding: 0; }
+  .epic-card.expanded .epic-body { display: block; }
+  .epic-body-edit {
+    width: 100%; min-height: 120px; max-height: 80vh; margin-top: 6px;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    font-family: monospace; font-size: 12px; line-height: 1.78;
+    padding: 8px; resize: vertical; display: none;
+    letter-spacing: 0.015em; overflow-y: auto;
+  }
+  .epic-card.editing .epic-body { display: none; }
+  .epic-card.editing .epic-body-edit { display: block; }
+  .epic-edit-actions {
+    display: none; margin-top: 6px; gap: 6px;
+  }
+  .epic-card.editing .epic-edit-actions { display: flex; }
+  .epic-edit-actions button { font-size: 11px; padding: 3px 10px; }
+  .epic-edit-actions .save-edit { border-color: var(--accent); color: var(--accent); }
+  .epic-edit-actions .save-edit:hover { background: rgba(255,0,0,.1); }
+
+  /* --- Toast --- */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    padding: 10px 20px; font-size: 12px;
+    z-index: 200; animation: slideIn .3s ease;
+    letter-spacing: 0.028em;
+  }
+  .toast.success { background: var(--surface); border: 1px solid var(--text-muted); color: var(--text); }
+  .toast.error { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); }
+  @keyframes slideIn {
+    from { transform: translateY(20px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>BMAD Tracker</h1>
+  <div class="view-tabs">
+    <button class="view-tab active" onclick="showView('backlog')">Backlog</button>
+    <button class="view-tab" onclick="showView('epics')">Epics</button>
+  </div>
+  <div class="header-controls">
+    <span id="file-status">Loading...</span>
+    <button onclick="loadBoard()">Reload</button>
+    <button id="save-btn" disabled onclick="saveBoard()">Save</button>
+  </div>
+</header>
+
+<div id="backlog-view" class="view-panel active">
+  <div class="filter-bar">
+    <div class="search-wrap" id="search-wrap">
+      <input type="text" id="text-filter" placeholder="Search stories...">
+      <button class="search-clear" id="search-clear">×</button>
+    </div>
+    <label for="epic-filter">Epic:</label>
+    <select id="epic-filter"></select>
+    <div class="status-toggle-group" id="status-toggles">
+      <button class="status-toggle active" data-status="todo" onclick="toggleStatus(this)">○ Todo</button>
+      <button class="status-toggle active" data-status="in_progress" onclick="toggleStatus(this)">◔ In Progress</button>
+      <button class="status-toggle active" data-status="done" onclick="toggleStatus(this)">✓ Done</button>
+    </div>
+  </div>
+  <div class="board-content">
+    <div class="section-header">Backlog <span class="count" id="backlog-count"></span></div>
+    <div class="story-list" id="backlog-list"></div>
+    <div id="done-section" style="margin-top:28px">
+      <div class="section-header">Done <span class="count" id="done-count"></span></div>
+      <div class="story-list" id="done-list"></div>
+    </div>
+    <div class="section-header" style="margin-top:28px">Icebox <span class="count" id="icebox-count"></span></div>
+    <div class="story-list" id="icebox-list"></div>
+  </div>
+</div>
+
+<div id="epics-view" class="view-panel">
+  <div class="epic-list" id="epic-list"></div>
+</div>
+
+<script>
+let epics = [];
+let stories = [];
+let serverHash = "";
+let dirty = false;
+let activeFilter = "all";
+let dragSrc = null;
+let statusFilter = new Set(["todo", "in_progress", "done"]);
+let textQuery = "";
+let textFilterTimer = null;
+let pendingDeletions = [];
+
+const EPIC_COLORS = [
+  '#e74c3c','#3498db','#2ecc71','#f39c12','#9b59b6',
+  '#1abc9c','#e67e22','#34495e','#e84393','#00cec9',
+];
+const STATUS_ICONS = { done: "✓", in_progress: "◔", todo: "○" };
+const STATUS_LABELS = { todo: "Todo", in_progress: "In Progress", done: "Done" };
+const STATUS_CYCLE = ["todo", "in_progress", "done"];
+const ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
+const BASE = ALPHABET.length;
+
+function epicColor(num) { return EPIC_COLORS[(num - 1) % EPIC_COLORS.length]; }
+function epicTitle(num) { const e = epics.find(e => e.number === num); return e ? e.title : "?"; }
+function storyId(s) { return s.epic_number + "." + s.story_number; }
+
+function toggleStatus(btn) {
+  const status = btn.dataset.status;
+  if (statusFilter.has(status)) {
+    if (statusFilter.size === 1) return;
+    statusFilter.delete(status);
+    btn.classList.remove("active");
+  } else {
+    statusFilter.add(status);
+    btn.classList.add("active");
+  }
+  renderBacklog();
+}
+
+document.getElementById("text-filter").addEventListener("input", e => {
+  clearTimeout(textFilterTimer);
+  document.getElementById("search-wrap").classList.toggle("has-value", e.target.value.length > 0);
+  textFilterTimer = setTimeout(() => {
+    textQuery = e.target.value.toLowerCase();
+    renderBacklog();
+  }, 150);
+});
+
+document.getElementById("search-clear").addEventListener("click", () => {
+  const input = document.getElementById("text-filter");
+  input.value = "";
+  document.getElementById("search-wrap").classList.remove("has-value");
+  textQuery = "";
+  renderBacklog();
+  input.focus();
+});
+
+// --- Alphanumeric midpoint ---
+function midpointKey(a, b) {
+  if (!a && !b) return "n";
+  if (!a) {
+    const bi = ALPHABET.indexOf(b[0]);
+    if (bi > 1) return ALPHABET[Math.floor(bi / 2)];
+    return ALPHABET[0] + midpointKey(null, b.length > 1 ? b.slice(1) : null);
+  }
+  if (!b) return a + "n";
+
+  const maxLen = Math.max(a.length, b.length);
+  const ap = a.padEnd(maxLen, ALPHABET[0]);
+  const bp = b.padEnd(maxLen, ALPHABET[0]);
+
+  let an = 0, bn = 0;
+  for (let i = 0; i < maxLen; i++) {
+    an = an * BASE + ALPHABET.indexOf(ap[i]);
+    bn = bn * BASE + ALPHABET.indexOf(bp[i]);
+  }
+
+  if (bn - an <= 1) return midpointKey(a + ALPHABET[0], b + ALPHABET[BASE - 1]);
+
+  const mid = Math.floor((an + bn) / 2);
+  let key = "";
+  let n = mid;
+  for (let i = 0; i < maxLen; i++) {
+    key = ALPHABET[n % BASE] + key;
+    n = Math.floor(n / BASE);
+  }
+  while (key.length > 1 && key[key.length - 1] === ALPHABET[0]) key = key.slice(0, -1);
+  return key;
+}
+
+function dismissStatusPicker() {
+  const existing = document.querySelector(".status-picker");
+  if (existing) existing.remove();
+}
+
+document.addEventListener("click", dismissStatusPicker);
+
+function attachStatusBadge(badge, item, onUpdate) {
+  let pressTimer = null;
+
+  badge.addEventListener("click", e => {
+    e.stopPropagation();
+    if (document.querySelector(".status-picker")) { dismissStatusPicker(); return; }
+    const cur = STATUS_CYCLE.indexOf(item.status);
+    item.status = STATUS_CYCLE[(cur + 1) % 3];
+    onUpdate();
+  });
+
+  badge.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      e.stopPropagation();
+      showStatusPicker(badge, item, onUpdate);
+    }, 400);
+  });
+
+  badge.addEventListener("pointerup", () => { clearTimeout(pressTimer); });
+  badge.addEventListener("pointerleave", () => { clearTimeout(pressTimer); });
+}
+
+function showStatusPicker(badge, item, onUpdate) {
+  dismissStatusPicker();
+  const picker = mk("div", { className: "status-picker" });
+
+  STATUS_CYCLE.forEach(status => {
+    const btn = mk("button", { className: "status-picker-item sp-" + status });
+    btn.appendChild(mk("span", { className: "sp-icon" }, STATUS_ICONS[status]));
+    btn.appendChild(document.createTextNode(STATUS_LABELS[status]));
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      item.status = status;
+      dismissStatusPicker();
+      onUpdate();
+    });
+    picker.appendChild(btn);
+  });
+
+  const rect = badge.getBoundingClientRect();
+  picker.style.position = "fixed";
+  picker.style.left = rect.left + "px";
+  picker.style.top = (rect.bottom + 4) + "px";
+  document.body.appendChild(picker);
+
+  const pr = picker.getBoundingClientRect();
+  if (pr.bottom > window.innerHeight) picker.style.top = (rect.top - pr.height - 4) + "px";
+  if (pr.right > window.innerWidth) picker.style.left = (window.innerWidth - pr.width - 8) + "px";
+}
+
+function checkDuplicateStoryIds() {
+  const seen = new Set();
+  for (const s of stories) {
+    const id = s.epic_number + "." + s.story_number;
+    if (seen.has(id)) {
+      showToast("Duplicate story ID: " + id + " — edits may affect both", "error");
+      return;
+    }
+    seen.add(id);
+  }
+}
+
+// --- Data ---
+async function loadBoard() {
+  try {
+    const res = await fetch("/api/board");
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    epics = data.epics;
+    stories = data.stories;
+    serverHash = data.hash;
+    dirty = false;
+    pendingDeletions = [];
+    checkDuplicateStoryIds();
+    render();
+    setStatus("Synced", "");
+  } catch (e) {
+    setStatus("Load failed", "conflict");
+    showToast("Failed to load: " + e.message, "error");
+  }
+}
+
+async function saveBoard() {
+  try {
+    const res = await fetch("/api/board", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hash: serverHash, epics, stories, deletions: pendingDeletions }),
+    });
+    if (res.status === 409) {
+      setStatus("Conflict — file changed externally", "conflict");
+      showToast("File was modified externally. Reload to see changes.", "error");
+      return;
+    }
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    serverHash = data.hash;
+    epics = data.epics;
+    stories = data.stories;
+    dirty = false;
+    pendingDeletions = [];
+    render();
+    setStatus("Saved", "");
+    showToast("Saved", "success");
+  } catch (e) { showToast("Save failed: " + e.message, "error"); }
+}
+
+function setStatus(text, cls) {
+  const el = document.getElementById("file-status");
+  el.textContent = text;
+  el.className = cls || "";
+  document.getElementById("save-btn").disabled = !dirty;
+}
+
+let autoSaveTimer = null;
+function markDirty() {
+  dirty = true; setStatus("Unsaved changes", "dirty");
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => { if (dirty) saveBoard(); }, 500);
+}
+
+function showToast(msg, type) {
+  const d = document.createElement("div");
+  d.className = "toast " + type;
+  d.textContent = msg;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 3000);
+}
+
+function showView(name) {
+  document.querySelectorAll(".view-tab").forEach(t =>
+    t.classList.toggle("active", t.textContent.toLowerCase() === name));
+  document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
+  document.getElementById(name + "-view").classList.add("active");
+}
+
+// --- One-time container drag setup (avoids listener accumulation) ---
+function initDragContainers() {
+  ["backlog-list", "done-list", "icebox-list"].forEach(id => {
+    const container = document.getElementById(id);
+    const section = id === "backlog-list" ? "backlog" : id === "done-list" ? "done" : "icebox";
+
+    container.addEventListener("dragover", e => {
+      if (!dragSrc || dragSrc.type !== "story") return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+
+      // Show drop indicator based on mouse position
+      clearIndicators();
+      const cards = [...container.querySelectorAll(".story-card")];
+      if (cards.length === 0) {
+        container.classList.add("drag-over");
+        return;
+      }
+      for (let i = 0; i < cards.length; i++) {
+        const rect = cards[i].getBoundingClientRect();
+        if (e.clientY < rect.top + rect.height / 2) {
+          const ind = cards[i].previousElementSibling;
+          if (ind && ind.classList.contains("drop-indicator")) ind.classList.add("visible");
+          return;
+        }
+      }
+      // Past all cards — show last indicator
+      const last = container.lastElementChild;
+      if (last && last.classList.contains("drop-indicator")) last.classList.add("visible");
+    });
+
+    container.addEventListener("dragleave", e => {
+      if (!container.contains(e.relatedTarget)) {
+        container.classList.remove("drag-over");
+        clearIndicators();
+      }
+    });
+
+    container.addEventListener("drop", e => {
+      e.preventDefault();
+      container.classList.remove("drag-over");
+      clearIndicators();
+      if (!dragSrc || dragSrc.type !== "story") return;
+
+      const cards = [...container.querySelectorAll(".story-card")];
+      let insertAt = cards.length;
+      for (let i = 0; i < cards.length; i++) {
+        const rect = cards[i].getBoundingClientRect();
+        if (e.clientY < rect.top + rect.height / 2) { insertAt = i; break; }
+      }
+      applyStoryMove(section, insertAt);
+    });
+  });
+}
+
+// --- Render ---
+function render() {
+  renderFilter();
+  renderBacklog();
+  renderEpics();
+}
+
+function renderFilter() {
+  const sel = document.getElementById("epic-filter");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "all"; allOpt.textContent = "All Epics";
+  sel.appendChild(allOpt);
+  epics.forEach(epic => {
+    const opt = document.createElement("option");
+    opt.value = String(epic.number);
+    const status = epic.status === "done" ? "✓" : epic.status === "in_progress" ? "~" : " ";
+    opt.textContent = `[${status}] E${epic.number}: ${epic.title}`;
+    sel.appendChild(opt);
+  });
+  sel.value = prev && sel.querySelector(`option[value="${prev}"]`) ? prev : "all";
+  activeFilter = sel.value === "all" ? "all" : parseInt(sel.value);
+  sel.onchange = () => { activeFilter = sel.value === "all" ? "all" : parseInt(sel.value); renderBacklog(); };
+}
+
+function storyMatchesText(s) {
+  if (!textQuery) return true;
+  const haystack = (s.title + " " + s.body + " " + storyId(s) + " " + epicTitle(s.epic_number)).toLowerCase();
+  return haystack.includes(textQuery);
+}
+
+function renderBacklog() {
+  const epicMatch = s => activeFilter === "all" || s.epic_number === activeFilter;
+  const textMatch = s => storyMatchesText(s);
+  const base = s => epicMatch(s) && textMatch(s);
+
+  const prioritized = stories.filter(s => s.priority && s.status !== "done" && statusFilter.has(s.status) && base(s))
+    .sort((a, b) => a.priority.localeCompare(b.priority));
+  const done = stories.filter(s => s.status === "done" && base(s));
+  const icebox = stories.filter(s => s.status !== "done" && !s.priority && statusFilter.has(s.status) && base(s));
+
+  fillStoryList("backlog-list", prioritized, "backlog", "Drag stories here to prioritize");
+  document.getElementById("backlog-count").textContent = "(" + prioritized.length + ")";
+
+  const doneSection = document.getElementById("done-section");
+  doneSection.style.display = statusFilter.has("done") ? "" : "none";
+  fillStoryList("done-list", done, "done", "No completed stories");
+  document.getElementById("done-count").textContent = "(" + done.length + ")";
+
+  fillStoryList("icebox-list", icebox, "icebox", "No unprioritized stories");
+  document.getElementById("icebox-count").textContent = "(" + icebox.length + ")";
+}
+
+function fillStoryList(containerId, storySubset, section, emptyMsg) {
+  const container = document.getElementById(containerId);
+  container.innerHTML = "";
+
+  if (storySubset.length === 0) {
+    container.appendChild(mk("div", { className: "story-list-empty" }, emptyMsg));
+    return;
+  }
+
+  storySubset.forEach(story => {
+    container.appendChild(mk("div", { className: "drop-indicator" }));
+    container.appendChild(makeStoryCard(story, section));
+  });
+  container.appendChild(mk("div", { className: "drop-indicator" }));
+}
+
+function makeStoryCard(story, section) {
+  const globalIdx = stories.findIndex(s =>
+    s.epic_number === story.epic_number && s.story_number === story.story_number);
+
+  const card = mk("div", { className: "story-card" });
+  card.setAttribute("draggable", "true");
+  card.dataset.globalIndex = String(globalIdx);
+
+  card.addEventListener("dragstart", e => {
+    dragSrc = { type: "story", globalIndex: globalIdx };
+    card.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", storyId(story));
+  });
+
+  card.addEventListener("dragend", () => {
+    dragSrc = null;
+    card.classList.remove("dragging");
+    clearIndicators();
+    document.querySelectorAll(".story-list").forEach(l => l.classList.remove("drag-over"));
+  });
+
+  const handle = mk("div", { className: "drag-handle" }, "≡");
+
+  const badge = mk("div", {
+    className: "status-badge " + story.status,
+    title: story.status.replace("_", " "),
+  }, STATUS_ICONS[story.status]);
+  attachStatusBadge(badge, story, () => { markDirty(); render(); });
+
+  const color = epicColor(story.epic_number);
+  const label = mk("span", {
+    className: "epic-label",
+    title: epicTitle(story.epic_number),
+  }, "E" + story.epic_number);
+  label.style.backgroundColor = color + "22";
+  label.style.color = color;
+  label.style.border = "1px solid " + color + "44";
+  label.addEventListener("click", e => {
+    e.stopPropagation();
+    document.getElementById("epic-filter").value = String(story.epic_number);
+    activeFilter = story.epic_number;
+    renderBacklog();
+  });
+
+  const content = mk("div", { className: "story-content" });
+  const titleLine = mk("div", { style: "display:flex;align-items:baseline;flex-wrap:wrap;gap:4px" });
+
+  if (story.priority) {
+    titleLine.appendChild(mk("span", { className: "priority-key" }, story.priority));
+  }
+  titleLine.appendChild(mk("span", { className: "story-id" }, storyId(story)));
+
+  const title = mk("span", { className: "story-title" }, story.title);
+  title.setAttribute("draggable", "false");
+  title.style.userSelect = "text";
+  title.contentEditable = false;
+  title.addEventListener("dblclick", () => {
+    title.contentEditable = true; title.focus();
+    const r = document.createRange(); r.selectNodeContents(title);
+    window.getSelection().removeAllRanges(); window.getSelection().addRange(r);
+  });
+  title.addEventListener("blur", () => {
+    title.contentEditable = false;
+    const t = title.textContent.trim();
+    if (t && t !== story.title) { story.title = t; markDirty(); } else title.textContent = story.title;
+  });
+  title.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); title.blur(); }
+    if (e.key === "Escape") { title.textContent = story.title; title.blur(); }
+  });
+  titleLine.appendChild(title);
+
+  content.appendChild(titleLine);
+  {
+    const toggle = mk("div", { className: "expand-btn" }, "▶ details");
+    const bodyDiv = mk("div", { className: "story-body" });
+    bodyDiv.innerHTML = marked.parse(story.body || "_No description_");
+
+    const editArea = document.createElement("textarea");
+    editArea.className = "story-body-edit";
+
+    const editActions = mk("div", { className: "story-edit-actions" });
+    const saveBtn = mk("button", { className: "save-edit" }, "SAVE");
+    const cancelBtn = mk("button", {}, "CANCEL");
+    editActions.appendChild(saveBtn);
+    editActions.appendChild(cancelBtn);
+
+    toggle.addEventListener("click", () => {
+      if (card.classList.contains("editing")) return;
+      const exp = card.classList.toggle("expanded");
+      toggle.textContent = exp ? "▼ details" : "▶ details";
+    });
+
+    bodyDiv.addEventListener("dblclick", e => {
+      e.stopPropagation();
+      editArea.value = story.body || "";
+      card.classList.add("editing");
+      editArea.style.height = "auto";
+      editArea.style.height = Math.min(editArea.scrollHeight, window.innerHeight * 0.8) + "px";
+      editArea.focus();
+    });
+
+    saveBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      const newBody = editArea.value.trimEnd();
+      if (newBody !== story.body) {
+        story.body = newBody;
+        bodyDiv.innerHTML = marked.parse(story.body || "_No description_");
+        markDirty();
+      }
+      card.classList.remove("editing");
+    });
+
+    cancelBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      card.classList.remove("editing");
+    });
+
+    editArea.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.stopPropagation(); card.classList.remove("editing"); }
+    });
+
+    content.appendChild(toggle);
+    content.appendChild(bodyDiv);
+    content.appendChild(editArea);
+    content.appendChild(editActions);
+  }
+
+  const del = mk("button", { className: "story-delete", title: "Delete story" }, "×");
+  del.addEventListener("click", e => {
+    e.stopPropagation();
+    if (!confirm(`Delete story ${storyId(story)}: ${story.title}?`)) return;
+    pendingDeletions.push({ epic_number: story.epic_number, story_number: story.story_number });
+    stories.splice(globalIdx, 1);
+    markDirty(); render();
+  });
+
+  card.appendChild(handle);
+  card.appendChild(badge);
+  card.appendChild(label);
+  card.appendChild(content);
+  card.appendChild(del);
+  return card;
+}
+
+// --- Story drag logic ---
+function applyStoryMove(targetSection, insertAt) {
+  if (!dragSrc) return;
+  const srcStory = stories[dragSrc.globalIndex];
+  if (!srcStory) return;
+
+  if (targetSection === "done") {
+    srcStory.priority = null;
+    srcStory.status = "done";
+    markDirty(); render();
+    return;
+  }
+
+  if (targetSection === "icebox") {
+    if (srcStory.priority === null && srcStory.status !== "done") return;
+    srcStory.priority = null;
+    srcStory.status = "todo";
+    markDirty(); render();
+    return;
+  }
+
+  const filtered = s => (activeFilter === "all" || s.epic_number === activeFilter)
+    && s.status !== "done" && statusFilter.has(s.status) && storyMatchesText(s);
+  const prioritized = stories.filter(s => s.priority && filtered(s))
+    .sort((a, b) => a.priority.localeCompare(b.priority));
+
+  const srcIdx = prioritized.findIndex(s =>
+    s.epic_number === srcStory.epic_number && s.story_number === srcStory.story_number);
+  if (srcIdx !== -1) {
+    prioritized.splice(srcIdx, 1);
+    if (insertAt > srcIdx) insertAt--;
+  }
+
+  const before = insertAt > 0 ? prioritized[insertAt - 1].priority : null;
+  const after = insertAt < prioritized.length ? prioritized[insertAt].priority : null;
+  srcStory.priority = midpointKey(before, after);
+  if (srcStory.status === "done") srcStory.status = "todo";
+
+  markDirty(); render();
+}
+
+function clearIndicators() {
+  document.querySelectorAll(".drop-indicator").forEach(d => d.classList.remove("visible"));
+}
+
+// --- Epic view (read + status toggle, no drag) ---
+function renderEpics() {
+  const list = document.getElementById("epic-list");
+  list.innerHTML = "";
+  epics.forEach(epic => {
+    const card = mk("div", { className: "epic-card" });
+
+    const color = epicColor(epic.number);
+    const colorBar = mk("div");
+    colorBar.style.cssText = `width:4px;border-radius:2px;align-self:stretch;background:${color};flex-shrink:0`;
+
+    const badge = mk("div", {
+      className: "status-badge " + epic.status,
+      title: epic.status.replace("_", " "),
+    }, STATUS_ICONS[epic.status]);
+    badge.style.width = "28px"; badge.style.height = "28px"; badge.style.fontSize = "14px";
+    attachStatusBadge(badge, epic, () => { markDirty(); render(); });
+
+    const content = mk("div", { className: "epic-content" });
+    const hdr = mk("div", { className: "epic-header" });
+    hdr.appendChild(mk("span", { className: "epic-number" }, "#" + epic.number));
+
+    const title = mk("span", { className: "epic-title" }, epic.title);
+    title.contentEditable = false;
+    title.addEventListener("dblclick", () => {
+      title.contentEditable = true; title.focus();
+      const r = document.createRange(); r.selectNodeContents(title);
+      window.getSelection().removeAllRanges(); window.getSelection().addRange(r);
+    });
+    title.addEventListener("blur", () => {
+      title.contentEditable = false;
+      const t = title.textContent.trim();
+      if (t && t !== epic.title) { epic.title = t; markDirty(); } else title.textContent = epic.title;
+    });
+    title.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); title.blur(); }
+      if (e.key === "Escape") { title.textContent = epic.title; title.blur(); }
+    });
+    hdr.appendChild(title);
+    content.appendChild(hdr);
+
+    {
+      const toggle = mk("div", { className: "expand-btn" }, "▶ details");
+      const bodyDiv = mk("div", { className: "epic-body" });
+      bodyDiv.innerHTML = marked.parse(epic.body || "_No description_");
+
+      const editArea = document.createElement("textarea");
+      editArea.className = "epic-body-edit";
+
+      const editActions = mk("div", { className: "epic-edit-actions" });
+      const saveBtn = mk("button", { className: "save-edit" }, "SAVE");
+      const cancelBtn = mk("button", {}, "CANCEL");
+      editActions.appendChild(saveBtn);
+      editActions.appendChild(cancelBtn);
+
+      toggle.addEventListener("click", () => {
+        if (card.classList.contains("editing")) return;
+        const exp = card.classList.toggle("expanded");
+        toggle.textContent = exp ? "▼ details" : "▶ details";
+      });
+
+      bodyDiv.addEventListener("dblclick", e => {
+        e.stopPropagation();
+        editArea.value = epic.body || "";
+        card.classList.add("editing");
+        editArea.style.height = "auto";
+        editArea.style.height = Math.min(editArea.scrollHeight, window.innerHeight * 0.8) + "px";
+        editArea.focus();
+      });
+
+      saveBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        const newBody = editArea.value.trimEnd();
+        if (newBody !== epic.body) {
+          epic.body = newBody;
+          bodyDiv.innerHTML = marked.parse(epic.body || "_No description_");
+          markDirty();
+        }
+        card.classList.remove("editing");
+      });
+
+      cancelBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        card.classList.remove("editing");
+      });
+
+      editArea.addEventListener("keydown", e => {
+        if (e.key === "Escape") { e.stopPropagation(); card.classList.remove("editing"); }
+      });
+
+      content.appendChild(toggle);
+      content.appendChild(bodyDiv);
+      content.appendChild(editArea);
+      content.appendChild(editActions);
+    }
+
+    card.appendChild(colorBar);
+    card.appendChild(badge);
+    card.appendChild(content);
+    list.appendChild(card);
+  });
+}
+
+// --- Helpers ---
+function mk(tag, props, text) {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === "className") e.className = v;
+    else if (k === "style" && typeof v === "string") e.style.cssText = v;
+    else e[k] = v;
+  }
+  if (text) e.textContent = text;
+  return e;
+}
+
+// --- Polling ---
+async function pollForChanges() {
+  if (dirty) return;
+  try {
+    const res = await fetch("/api/board");
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.hash !== serverHash) {
+      epics = data.epics; stories = data.stories; serverHash = data.hash;
+      render(); setStatus("Reloaded (external change)", "");
+      showToast("File changed externally — reloaded", "success");
+    }
+  } catch {}
+}
+
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (dirty) saveBoard(); }
+});
+
+initDragContainers();
+loadBoard();
+setInterval(pollForChanges, 2000);
+</script>
+</body>
+</html>
