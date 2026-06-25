@@ -4,11 +4,38 @@ A local-first project tracker for the [BMAD Method](https://github.com/bmadcode/
 
 ## Quick start
 
+A single project:
+
 ```
 cargo run -- path/to/epics.md
 ```
 
+Multiple projects — pass a `projects.txt` where each line is the path to an `epics.md` file:
+
+```
+cargo run -- path/to/projects.txt
+```
+
+With no argument, the tracker looks for `projects.txt` in the current directory:
+
+```
+cargo run
+```
+
 Open http://127.0.0.1:3456. Set a custom port with `PORT=8080`.
+
+### `projects.txt` format
+
+One `epics.md` path per line. Relative paths are resolved against the `projects.txt` file's own directory; `~/` expands to your home directory. Blank lines and lines starting with `#` are ignored, and any path that can't be resolved is skipped with a warning.
+
+```
+# my projects
+frontend/epics.md
+backend/epics.md
+~/work/infra/epics.md
+```
+
+Each project shows up in the left sidebar; click one to switch. A project is named after its file stem, except a generically-named `epics.md` is named after its parent directory.
 
 ## Features
 
@@ -36,7 +63,26 @@ BMAD Tracker expects the standard BMAD `epics.md` structure:
 - A `## Epic List` section containing `### [status] Epic N: Title` entries
 - Per-epic sections (`## Epic N: Title`) containing `### [status] Story N.M: Title` entries
 
+`[status]` is one of `[ ]` (Todo), `[~]` (In Progress), or `[x]` (Done).
+
 The tracker preserves all other content in the file verbatim.
+
+### Status markers are optional
+
+A header may omit the `[status]` marker entirely:
+
+```
+### Epic 1: Graph-Area Bootstrap Skill
+### Story 1.1: Build the importer
+```
+
+Such entries are read as **Todo**. The first time you save a change through
+the tracker, missing markers are normalized — `### Epic 1: …` becomes
+`### [ ] Epic 1: …` — since the marker is how status is stored. This is a
+one-line-per-entry change; nothing else in the file is touched.
+
+A marker that is present but unrecognized (e.g. `[?]`) is treated as an error
+rather than silently defaulting, so typos surface instead of being masked.
 
 ## License
 

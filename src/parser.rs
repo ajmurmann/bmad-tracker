@@ -25,8 +25,13 @@ fn parse_status_prefix(s: &str) -> Result<(Status, &str), String> {
         Ok((Status::InProgress, r))
     } else if let Some(r) = s.strip_prefix("[ ] ") {
         Ok((Status::Todo, r))
-    } else {
+    } else if s.starts_with('[') {
+        // Looks like a status marker but isn't a recognized one.
         Err(format!("invalid status marker in: {s}"))
+    } else {
+        // No status marker at all — default to Todo and consume nothing.
+        // Saving the file later normalizes it by adding a `[ ]` marker.
+        Ok((Status::Todo, s))
     }
 }
 
@@ -750,6 +755,55 @@ Desc.
 ";
         let err = ParsedFile::parse(input).unwrap_err();
         assert!(err.contains("invalid status marker"));
+    }
+
+    #[test]
+    fn epic_without_status_marker_defaults_to_todo() {
+        let input = "\
+## Epic List
+
+### Epic 1: Graph-Area Bootstrap Skill, Proven on a Pilot Seed Area
+Desc.
+";
+        let parsed = ParsedFile::parse(input).unwrap();
+        assert_eq!(parsed.epics.len(), 1);
+        assert_eq!(parsed.epics[0].status, Status::Todo);
+        assert_eq!(parsed.epics[0].number, 1);
+        assert_eq!(
+            parsed.epics[0].title,
+            "Graph-Area Bootstrap Skill, Proven on a Pilot Seed Area"
+        );
+    }
+
+    #[test]
+    fn epic_without_marker_gets_normalized_on_render() {
+        let input = "\
+## Epic List
+
+### Epic 1: No Marker Here
+";
+        let rendered = ParsedFile::parse(input).unwrap().render();
+        assert!(rendered.contains("### [ ] Epic 1: No Marker Here"));
+    }
+
+    #[test]
+    fn story_without_status_marker_defaults_to_todo() {
+        let input = "\
+## Epic List
+
+### [ ] Epic 1: E
+
+## Epic 1: E
+
+### Story 1.1: No Marker Story
+Body.
+";
+        let stories = parse_stories(input);
+        assert_eq!(stories.len(), 1);
+        assert_eq!(stories[0].status, Status::Todo);
+        assert_eq!(stories[0].epic_number, 1);
+        assert_eq!(stories[0].story_number, 1);
+        assert_eq!(stories[0].title, "No Marker Story");
     }
 
     #[test]

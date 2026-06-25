@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>BMAD Tracker</title>
 <script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
 <style>
@@ -22,9 +24,44 @@
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); min-height: 100vh;
+    background: var(--bg); color: var(--text);
     letter-spacing: 0.022em;
+    display: flex; flex-direction: column; height: 100vh; overflow: hidden;
   }
+
+  /* --- Layout: sidebar + main --- */
+  .app-layout { display: flex; flex: 1; min-height: 0; }
+  .sidebar {
+    width: 210px; flex-shrink: 0; overflow-y: auto;
+    background: var(--surface); border-right: 1px solid var(--border);
+    padding: 16px 0;
+  }
+  .sidebar-title {
+    font-size: 11px; font-weight: 400; text-transform: uppercase;
+    letter-spacing: 0.083em; color: var(--text-muted);
+    padding: 0 16px 8px;
+  }
+  .project-item {
+    display: block; width: 100%; text-align: left;
+    padding: 8px 16px; border: none; background: none;
+    color: var(--text-muted); cursor: pointer; font-size: 12px;
+    letter-spacing: 0.028em; text-transform: none;
+    border-left: 2px solid transparent;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .project-item:hover { background: var(--surface-hover); color: var(--text); }
+  .project-item.active {
+    color: var(--text); background: var(--surface-hover);
+    border-left-color: var(--accent);
+  }
+  .project-item.unavailable { color: var(--text-muted); opacity: .5; cursor: not-allowed; }
+  .project-item.unavailable:hover { color: var(--danger); opacity: .7; }
+  .project-badge {
+    display: inline-block; margin-left: 6px; padding: 0 5px;
+    font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em;
+    border: 1px solid var(--danger); color: var(--danger); vertical-align: middle;
+  }
+  .main-area { flex: 1; min-width: 0; overflow-y: auto; }
 
   /* --- Header --- */
   header {
@@ -316,14 +353,26 @@
   .epic-edit-actions .save-edit:hover { background: rgba(255,0,0,.1); }
 
   /* --- Toast --- */
-  .toast {
+  #toast-stack {
     position: fixed; bottom: 24px; right: 24px;
-    padding: 10px 20px; font-size: 12px;
-    z-index: 200; animation: slideIn .3s ease;
+    z-index: 200; display: flex; flex-direction: column; gap: 8px;
+    align-items: flex-end; max-width: min(420px, calc(100vw - 48px));
+  }
+  .toast {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 10px 12px 10px 20px; font-size: 12px;
+    animation: slideIn .3s ease;
     letter-spacing: 0.028em;
   }
+  .toast .toast-msg { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; }
   .toast.success { background: var(--surface); border: 1px solid var(--text-muted); color: var(--text); }
   .toast.error { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); }
+  .toast-close {
+    background: none; border: none; cursor: pointer;
+    color: inherit; font-size: 14px; line-height: 1; padding: 0 2px;
+    opacity: .6; text-transform: none; letter-spacing: 0; flex-shrink: 0;
+  }
+  .toast-close:hover { opacity: 1; }
   @keyframes slideIn {
     from { transform: translateY(20px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
@@ -331,6 +380,20 @@
 
   .view-panel { display: none; }
   .view-panel.active { display: block; }
+
+  /* --- Path tooltip (project picker) --- */
+  .path-tooltip {
+    position: fixed; z-index: 250; pointer-events: none;
+    max-width: 460px; padding: 6px 9px;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); font-size: 11px; line-height: 1.5;
+    letter-spacing: 0.015em; word-break: break-all;
+    box-shadow: 0 4px 12px rgba(0,0,0,.5);
+    opacity: 0; transition: opacity .1s;
+  }
+  .path-tooltip.visible { opacity: 1; }
+  .path-tooltip .pt-path { font-family: monospace; }
+  .path-tooltip .pt-error { color: var(--danger); margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -347,6 +410,13 @@
     <button id="save-btn" disabled onclick="saveBoard()">Save</button>
   </div>
 </header>
+
+<div class="app-layout">
+<nav class="sidebar">
+  <div class="sidebar-title">Projects</div>
+  <div id="project-list"></div>
+</nav>
+<div class="main-area">
 
 <div id="backlog-view" class="view-panel active">
   <div class="filter-bar">
@@ -378,7 +448,12 @@
   <div class="epic-list" id="epic-list"></div>
 </div>
 
+</div><!-- /main-area -->
+</div><!-- /app-layout -->
+
 <script>
+let projects = [];
+let currentProject = 0;
 let epics = [];
 let stories = [];
 let serverHash = "";
@@ -539,12 +614,137 @@ function checkDuplicateStoryIds() {
   }
 }
 
+// --- Projects ---
+let projectsJson = "";   // snapshot for detecting server-side project changes
+
+function boardUrl() { return "/api/board?project=" + currentProject; }
+
+function projectById(id) { return projects.find(p => p.id === id); }
+function firstAvailable() { const p = projects.find(p => p.available); return p ? p.id : null; }
+
+async function loadProjects() {
+  const res = await fetch("/api/projects");
+  if (!res.ok) throw new Error(await res.text());
+  projects = await res.json();
+  projectsJson = JSON.stringify(projects);
+  // Select the current project if it's still valid, else the first available one.
+  const cur = projectById(currentProject);
+  if (!cur || !cur.available) {
+    const fallback = firstAvailable();
+    if (fallback !== null) currentProject = fallback;
+  }
+  renderProjects();
+}
+
+// Shared, styled tooltip showing a project's source file path on hover.
+let pathTooltipEl = null;
+function getPathTooltip() {
+  if (!pathTooltipEl) {
+    pathTooltipEl = mk("div", { className: "path-tooltip" });
+    document.body.appendChild(pathTooltipEl);
+  }
+  return pathTooltipEl;
+}
+
+function attachPathTooltip(btn, p) {
+  const show = () => {
+    const tip = getPathTooltip();
+    tip.innerHTML = "";
+    tip.appendChild(mk("div", { className: "pt-path" }, p.path));
+    if (!p.available) {
+      tip.appendChild(mk("div", { className: "pt-error" }, "Unavailable: " + (p.error || "file not found")));
+    }
+    const r = btn.getBoundingClientRect();
+    tip.style.left = (r.right + 8) + "px";
+    tip.style.top = r.top + "px";
+    tip.classList.add("visible");
+    // Keep the tooltip on screen: flip to the left of the sidebar if it overflows.
+    const tr = tip.getBoundingClientRect();
+    if (tr.right > window.innerWidth) {
+      tip.style.left = Math.max(8, r.left - tr.width - 8) + "px";
+    }
+    if (tr.bottom > window.innerHeight) {
+      tip.style.top = Math.max(8, window.innerHeight - tr.height - 8) + "px";
+    }
+  };
+  const hide = () => { if (pathTooltipEl) pathTooltipEl.classList.remove("visible"); };
+  btn.addEventListener("mouseenter", show);
+  btn.addEventListener("mouseleave", hide);
+}
+
+function renderProjects() {
+  const list = document.getElementById("project-list");
+  if (pathTooltipEl) pathTooltipEl.classList.remove("visible");
+  list.innerHTML = "";
+  projects.forEach(p => {
+    const cls = "project-item"
+      + (p.id === currentProject ? " active" : "")
+      + (p.available ? "" : " unavailable");
+    const btn = mk("button", { className: cls }, p.name);
+    if (!p.available) btn.appendChild(mk("span", { className: "project-badge" }, "missing"));
+    attachPathTooltip(btn, p);
+    btn.addEventListener("click", () => {
+      if (p.available) switchProject(p.id);
+      else showToast("Project \"" + p.name + "\" is unavailable: " + (p.error || "file not found") + "\n" + p.path, "error");
+    });
+    list.appendChild(btn);
+  });
+  const current = projectById(currentProject);
+  document.title = (current ? current.name + " — " : "") + "BMAD Tracker";
+}
+
+async function switchProject(id) {
+  if (id === currentProject) return;
+  const target = projectById(id);
+  if (!target || !target.available) return;
+  clearTimeout(autoSaveTimer);
+  if (dirty) await saveBoard();
+  currentProject = id;
+  pendingDeletions = [];
+  document.getElementById("epic-filter").value = "all";
+  activeFilter = "all";
+  renderProjects();
+  await loadBoard();
+}
+
+// Re-fetch the project list (called by the poller) so the sidebar can't drift
+// from the server — e.g. after projects.txt changed and the server restarted.
+// Returns true if the active project changed and the board was reloaded.
+async function refreshProjects() {
+  let next;
+  try {
+    const res = await fetch("/api/projects");
+    if (!res.ok) return false;
+    next = await res.json();
+  } catch { return false; }
+
+  const nextJson = JSON.stringify(next);
+  if (nextJson === projectsJson) return false; // unchanged
+
+  projects = next;
+  projectsJson = nextJson;
+  const cur = projectById(currentProject);
+  if (!cur || !cur.available) {
+    const fallback = firstAvailable();
+    if (fallback !== null && fallback !== currentProject) {
+      currentProject = fallback;
+      renderProjects();
+      await loadBoard();
+      return true;
+    }
+  }
+  renderProjects();
+  return false;
+}
+
 // --- Data ---
 async function loadBoard() {
+  const proj = currentProject;
   try {
-    const res = await fetch("/api/board");
+    const res = await fetch(boardUrl());
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
+    if (proj !== currentProject) return; // switched away while loading
     epics = data.epics;
     stories = data.stories;
     serverHash = data.hash;
@@ -560,8 +760,9 @@ async function loadBoard() {
 }
 
 async function saveBoard() {
+  const proj = currentProject;
   try {
-    const res = await fetch("/api/board", {
+    const res = await fetch(boardUrl(), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ hash: serverHash, epics, stories, deletions: pendingDeletions }),
@@ -573,6 +774,7 @@ async function saveBoard() {
     }
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
+    if (proj !== currentProject) return; // switched away while saving
     serverHash = data.hash;
     epics = data.epics;
     stories = data.stories;
@@ -599,11 +801,24 @@ function markDirty() {
 }
 
 function showToast(msg, type) {
-  const d = document.createElement("div");
-  d.className = "toast " + type;
-  d.textContent = msg;
-  document.body.appendChild(d);
-  setTimeout(() => d.remove(), 3000);
+  if (type === "error") console.error("[BMAD Tracker] " + msg);
+  else console.log("[BMAD Tracker] " + msg);
+
+  let stack = document.getElementById("toast-stack");
+  if (!stack) {
+    stack = mk("div", { id: "toast-stack" });
+    document.body.appendChild(stack);
+  }
+
+  const d = mk("div", { className: "toast " + type });
+  d.appendChild(mk("span", { className: "toast-msg" }, msg));
+  const close = mk("button", { className: "toast-close", title: "Dismiss" }, "×");
+  close.addEventListener("click", () => d.remove());
+  d.appendChild(close);
+  stack.appendChild(d);
+
+  // Success toasts are transient; errors stay until dismissed.
+  if (type !== "error") setTimeout(() => d.remove(), 3000);
 }
 
 function showView(name) {
@@ -1047,10 +1262,18 @@ function mk(tag, props, text) {
 // --- Polling ---
 async function pollForChanges() {
   if (dirty) return;
+
+  // Keep the sidebar in sync with the server's project list. If this reloads
+  // the board (active project changed), skip the board poll this tick.
+  if (await refreshProjects()) return;
+  if (dirty) return;
+
+  const proj = currentProject;
   try {
-    const res = await fetch("/api/board");
+    const res = await fetch(boardUrl());
     if (!res.ok) return;
     const data = await res.json();
+    if (proj !== currentProject || dirty) return; // switched/edited while polling
     if (data.hash !== serverHash) {
       epics = data.epics; stories = data.stories; serverHash = data.hash;
       render(); setStatus("Reloaded (external change)", "");
@@ -1064,7 +1287,9 @@ document.addEventListener("keydown", e => {
 });
 
 initDragContainers();
-loadBoard();
+loadProjects()
+  .catch(e => showToast("Failed to load projects: " + e.message, "error"))
+  .then(loadBoard);
 setInterval(pollForChanges, 2000);
 </script>
 </body>
